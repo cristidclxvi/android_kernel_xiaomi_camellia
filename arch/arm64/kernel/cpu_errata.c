@@ -782,6 +782,14 @@ static const char *get_bhb_affected_string(enum mitigation_state bhb_state)
 	}
 }
 
+enum mitigation_state arm64_get_spectre_v2_state(void)
+{
+	if (__spectrev2_safe)
+		return SPECTRE_UNAFFECTED;
+
+	return __hardenbp_enab ? SPECTRE_MITIGATED : SPECTRE_VULNERABLE;
+}
+
 ssize_t cpu_show_spectre_v2(struct device *dev, struct device_attribute *attr,
 		char *buf)
 {
