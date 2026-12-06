@@ -455,6 +455,8 @@ struct charger_manager {
 
 	/* charging control: stop charging, keep the power path alive */
 	bool is_charging_disabled;
+	/* last is_charging_disabled value reported to the battery driver */
+	bool charging_disabled_reported;
 
 	/* fast charge: userspace veto on high voltage charging */
 	bool user_hv_disabled;

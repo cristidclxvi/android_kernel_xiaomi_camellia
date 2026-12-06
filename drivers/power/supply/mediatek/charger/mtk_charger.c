@@ -782,8 +782,12 @@ int charger_manager_is_input_suspend(void)
  * alone instead of slowly discharging. That is what lets userspace hold the
  * battery at a fixed level without cycling it.
  *
- * charger_check_status() re-applies the flag on every charging loop
- * iteration, so it survives the algorithm turning charging back on.
+ * This only records the request and wakes the charger thread. The thread's
+ * charger_check_status() folds it into the same decision as JEITA, the
+ * safety timer and VBUS OVP, and is the only place that switches the charger
+ * IC. It must stay that way: the thread re-applies its decision only when the
+ * decision changes, so an IC enabled from here while the thread had stopped
+ * charging for one of those reasons would stay enabled.
  */
 int charger_manager_set_charging_enabled(bool en)
 {
@@ -793,10 +797,6 @@ int charger_manager_set_charging_enabled(bool en)
 		return -ENOTSUPP;
 
 	pinfo->is_charging_disabled = !en;
-
-	charger_dev_enable(pinfo->chg1_dev, en);
-	charger_manager_notifier(pinfo, en ? CHARGER_NOTIFY_START_CHARGING :
-					     CHARGER_NOTIFY_STOP_CHARGING);
 	_wake_up_charger(pinfo);
 
 	return 0;
@@ -2046,6 +2046,18 @@ stop_charging:
 						0, charging);
 
 	info->can_charging = charging;
+
+	/*
+	 * Charging control: report the outcome once a userspace request has been
+	 * applied, using the final decision, so the battery status never claims
+	 * charging while another condition is holding it off.
+	 */
+	if (info->is_charging_disabled != info->charging_disabled_reported) {
+		info->charging_disabled_reported = info->is_charging_disabled;
+		charger_manager_notifier(info, charging ?
+					 CHARGER_NOTIFY_START_CHARGING :
+					 CHARGER_NOTIFY_STOP_CHARGING);
+	}
 }
 
 static void kpoc_power_off_check(struct charger_manager *info)
