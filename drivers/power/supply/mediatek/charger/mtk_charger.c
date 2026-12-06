@@ -333,13 +333,35 @@ struct charger_consumer *charger_manager_get_by_name(struct device *dev,
 }
 EXPORT_SYMBOL(charger_manager_get_by_name);
 
+/*
+ * Recompute enable_hv_charging: off if userspace vetoed it through fast_charge
+ * or any consumer disabled it, on otherwise. Every writer goes through here so
+ * neither side can overwrite the other's veto.
+ */
+static void charger_manager_update_hv_charging(struct charger_manager *info)
+{
+	struct charger_consumer *ptr = NULL;
+	bool hv = true;
+
+	mutex_lock(&consumer_mutex);
+	if (info->user_hv_disabled) {
+		hv = false;
+	} else {
+		list_for_each_entry(ptr, &consumer_head, list) {
+			if (ptr->hv_charging_disabled) {
+				hv = false;
+				break;
+			}
+		}
+	}
+	info->enable_hv_charging = hv;
+	mutex_unlock(&consumer_mutex);
+}
+
 int charger_manager_enable_high_voltage_charging(
 			struct charger_consumer *consumer, bool en)
 {
 	struct charger_manager *info = consumer->cm;
-	struct list_head *pos = NULL;
-	struct list_head *phead = &consumer_head;
-	struct charger_consumer *ptr = NULL;
 
 	if (!info)
 		return -EINVAL;
@@ -356,22 +378,7 @@ int charger_manager_enable_high_voltage_charging(
 		return 0;
 	}
 
-	mutex_lock(&consumer_mutex);
-	if (info->user_hv_disabled) {
-		/* the sysfs veto outranks every consumer */
-		info->enable_hv_charging = false;
-	} else {
-		list_for_each(pos, phead) {
-			ptr = container_of(pos, struct charger_consumer, list);
-			if (ptr->hv_charging_disabled == true) {
-				info->enable_hv_charging = false;
-				break;
-			}
-			if (list_is_last(pos, phead))
-				info->enable_hv_charging = true;
-		}
-	}
-	mutex_unlock(&consumer_mutex);
+	charger_manager_update_hv_charging(info);
 
 	pr_info("%s: user: %s, en = %d\n", __func__, dev_name(consumer->dev),
 		info->enable_hv_charging);
@@ -1403,8 +1410,8 @@ static ssize_t store_charger_log_level(struct device *dev,
  * fast_charge: userspace veto on high voltage charging (PE/PE2.0/PD/PE4/PE5).
  *
  * 1 keeps the fast charging algorithms available, 0 pins the charger to plain
- * 5V. The flag is re-applied in charger_manager_enable_high_voltage_charging()
- * so it outranks the in-kernel consumers rather than racing them.
+ * 5V. The flag is folded in by charger_manager_update_hv_charging(), alongside
+ * the in-kernel consumers' vetoes, so neither overrides the other.
  */
 static ssize_t show_fast_charge(struct device *dev,
 				struct device_attribute *attr, char *buf)
@@ -1435,19 +1442,34 @@ static ssize_t store_fast_charge(struct device *dev,
 	pinfo->user_hv_disabled = !en;
 	chr_err("%s: fast charge %s\n", __func__, en ? "enabled" : "disabled");
 
-	if (pinfo->user_hv_disabled) {
-		pinfo->enable_hv_charging = false;
+	/*
+	 * Re-enabling must not override an in-kernel consumer that has vetoed
+	 * high voltage charging, so recompute rather than set it.
+	 */
+	charger_manager_update_hv_charging(pinfo);
 
+	if (pinfo->user_hv_disabled) {
 		/*
 		 * Clearing the flag only keeps the algorithms from being
 		 * entered again; an adapter that has already negotiated a
 		 * raised voltage stays there. Walk it back down the same way
 		 * _disable_all_charging() and the shutdown path do, or the
 		 * charger sits at 9V until the cable is pulled.
+		 *
+		 * PE5.0 runs its own algorithm thread and is stopped the way
+		 * the consumer path stops it, outside charger_lock.
 		 */
 		if (mtk_pe50_get_is_connect(pinfo))
 			mtk_pe50_stop_algo(pinfo, true);
 
+		/*
+		 * The PE and PE2.0 algorithms pulse VBUS to negotiate the
+		 * adapter voltage, and run from the charger thread with
+		 * charger_lock held; the reset helpers take no lock of their
+		 * own. Hold charger_lock so this walk-down cannot interleave
+		 * with a negotiation in progress.
+		 */
+		mutex_lock(&pinfo->charger_lock);
 		if (mtk_pe20_get_is_enable(pinfo)) {
 			mtk_pe20_set_is_enable(pinfo, false);
 			if (mtk_pe20_get_is_connect(pinfo))
@@ -1459,8 +1481,8 @@ static ssize_t store_fast_charge(struct device *dev,
 			if (mtk_pe_get_is_connect(pinfo))
 				mtk_pe_reset_ta_vchr(pinfo);
 		}
+		mutex_unlock(&pinfo->charger_lock);
 	} else {
-		pinfo->enable_hv_charging = true;
 		mtk_pe20_set_is_enable(pinfo, true);
 		mtk_pe_set_is_enable(pinfo, true);
 	}
