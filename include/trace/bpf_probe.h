@@ -106,7 +106,15 @@ __DEFINE_EVENT(template, call, PARAMS(proto), PARAMS(args), size)
 #define DEFINE_EVENT_PRINT(template, name, proto, args, print)	\
 	DEFINE_EVENT(template, name, PARAMS(proto), PARAMS(args))
 
+/*
+ * The glue above takes at most 12 arguments. A header can keep a larger
+ * event out of this pass with #ifndef __TRACE_BPF_PROBE_PASS; such an
+ * event cannot be attached as a BPF raw tracepoint and is otherwise
+ * unaffected.
+ */
+#define __TRACE_BPF_PROBE_PASS
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)
+#undef __TRACE_BPF_PROBE_PASS
 
 #undef DEFINE_EVENT_WRITABLE
 #undef __DEFINE_EVENT
