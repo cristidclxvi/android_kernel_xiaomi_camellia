@@ -3520,9 +3520,9 @@ struct fib6_info *rt6_get_dflt_router(struct net *net,
 	return rt;
 }
 
-struct rt6_info *rt6_get_dflt_router_expires(struct net_device *dev)
+struct fib6_info *rt6_get_dflt_router_expires(struct net_device *dev)
 {
-	struct rt6_info *rt;
+	struct fib6_info *rt;
 	struct fib6_table *table;
 	#define RTF_ADGE (RTF_ADDRCONF | RTF_DEFAULT \
 		| RTF_GATEWAY | RTF_EXPIRES)
@@ -3532,15 +3532,15 @@ struct rt6_info *rt6_get_dflt_router_expires(struct net_device *dev)
 	if (!table)
 		return NULL;
 
-	read_lock_bh(&table->tb6_lock);
-	for (rt = table->tb6_root.leaf; rt; rt = rt->dst.rt6_next) {
-		if (dev == rt->dst.dev &&
-		    ((rt->rt6i_flags & RTF_ADGE) == RTF_ADGE))
+	rcu_read_lock();
+	for_each_fib6_node_rt_rcu(&table->tb6_root) {
+		if (dev == rt->fib6_nh.nh_dev &&
+		    ((rt->fib6_flags & RTF_ADGE) == RTF_ADGE))
 			break;
 	}
-	if (rt)
-		dst_hold(&rt->dst);
-	read_unlock_bh(&table->tb6_lock);
+	if (rt && !fib6_info_hold_safe(rt))
+		rt = NULL;
+	rcu_read_unlock();
 	return rt;
 }
 
