@@ -3,14 +3,10 @@
 #define _UAPI_LINUX_TIME_TYPES_H
 
 /*
- * The y2038 clean timespec that every syscall added after 4.14 takes: tv_sec is
- * 64 bit and tv_nsec is padded to 64 bit, so the layout does not depend on the
- * caller's word size. 4.14 has no __kernel_time64_t, so the types are spelled
- * out here.
+ * struct __kernel_timespec, the y2038 clean timespec that every syscall added
+ * after 4.14 takes, is defined in linux/time.h since "time: Add new y2038 safe
+ * __kernel_timespec". This header is kept for the code that includes it.
  */
-struct __kernel_timespec {
-	long long	tv_sec;			/* seconds */
-	long long	tv_nsec;		/* nanoseconds */
-};
+#include <linux/time.h>
 
 #endif /* _UAPI_LINUX_TIME_TYPES_H */
