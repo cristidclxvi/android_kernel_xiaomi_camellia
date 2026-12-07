@@ -24,6 +24,8 @@
 #define _TRACE_CAMSYS_EVENTS_H
 #include <linux/tracepoint.h>
 
+/* More than 12 arguments: not available as a BPF raw tracepoint. */
+#ifndef __TRACE_BPF_PROBE_PASS
 TRACE_EVENT(ISP__Pass1_CAM_enter,
 	TP_PROTO(unsigned int hw_module, int imgo_en, int rrzo_en,
 			 int imgo_bpp, int rrzo_bpp,
@@ -82,6 +84,7 @@ TRACE_EVENT(ISP__Pass1_CAM_enter,
 		__entry->imgo_en,
 		__entry->rrzo_en)
 );
+#endif /* __TRACE_BPF_PROBE_PASS */
 
 /* TP_printk(
  *	"_id=%d, imgo_en=%d, rrzo_en=%d, imgo_bpp=%d,"
