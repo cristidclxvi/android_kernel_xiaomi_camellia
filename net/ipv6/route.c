@@ -3520,6 +3520,7 @@ struct fib6_info *rt6_get_dflt_router(struct net *net,
 	return rt;
 }
 
+/* The caller must drop the returned entry with fib6_info_release(). */
 struct fib6_info *rt6_get_dflt_router_expires(struct net_device *dev)
 {
 	struct fib6_info *rt;

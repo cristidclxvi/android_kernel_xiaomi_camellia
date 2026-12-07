@@ -4509,10 +4509,11 @@ static void inet6_send_rs_vzw(struct inet6_ifaddr *ifp)
 	}
 }
 
-struct fib6_info *calc_lft_vzw(struct inet6_ifaddr *ifp,
-			      u32 *minimum_lft)
+/* Returns true when the interface has an expiring RA default router. */
+static bool calc_lft_vzw(struct inet6_ifaddr *ifp, u32 *minimum_lft)
 {
 	struct fib6_info *rt;
+	bool rt_expires = false;
 	u32 route_lft;
 
 	rt = rt6_get_dflt_router_expires(ifp->idev->dev);
@@ -4521,18 +4522,21 @@ struct fib6_info *calc_lft_vzw(struct inet6_ifaddr *ifp,
 		*minimum_lft = min(ifp->prefered_lft, route_lft);
 		pr_info("[mtk_net]RA: min_lft %lld\n",
 			(u64)(*minimum_lft));
+		rt_expires = true;
 	} else {
 		*minimum_lft = ifp->prefered_lft;
 	}
-	return rt;
+	/* Only the flags and the expiry were needed: drop the reference. */
+	fib6_info_release(rt);
+	return rt_expires;
 }
 
-static void calc_next_vzw(struct inet6_ifaddr *ifp, struct fib6_info *rt,
+static void calc_next_vzw(struct inet6_ifaddr *ifp, bool rt_expires,
 			  unsigned long *next, unsigned long age,
 			  int is_expires, u32 minimum_lft)
 {
 	if (strncmp(ifp->idev->dev->name, "ccmni", 2) == 0) {
-		if (is_expires || (rt && (rt->fib6_flags & RTF_EXPIRES))) {
+		if (is_expires || rt_expires) {
 			if (!(ifp->idev->if_flags & IF_RS_VZW_SENT) &&
 			    age >= (minimum_lft * 3 / 4))
 				inet6_send_rs_vzw(ifp);
@@ -4570,11 +4574,11 @@ restart:
 		hlist_for_each_entry_rcu_bh(ifp, &inet6_addr_lst[i], addr_lst) {
 			unsigned long age;
 			u32 min_lft;
-			struct fib6_info *rt = NULL;
+			bool rt_expires = false;
 
 			if (sysctl_optr == MTK_IPV6_VZW_ALL ||
 			    sysctl_optr == MTK_IPV6_EX_RS_INTERVAL)
-				rt = calc_lft_vzw(ifp, &min_lft);
+				rt_expires = calc_lft_vzw(ifp, &min_lft);
 
 			/* When setting preferred_lft to a value not zero or
 			 * infinity, while valid_lft is infinity
@@ -4603,7 +4607,7 @@ restart:
 					 *send RS when time flow
 					 *reaches 75% of route_lft
 					 */
-					calc_next_vzw(ifp, rt, &next, age,
+					calc_next_vzw(ifp, rt_expires, &next, age,
 						      0, min_lft);
 				}
 
@@ -4671,7 +4675,7 @@ restart:
 					 *75% of min{prefered_lft,
 					 *route_lft
 					 */
-					calc_next_vzw(ifp, rt, &next, age,
+					calc_next_vzw(ifp, rt_expires, &next, age,
 						      1, min_lft);
 				}
 
