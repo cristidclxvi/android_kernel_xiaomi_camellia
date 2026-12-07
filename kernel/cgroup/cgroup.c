@@ -1244,7 +1244,10 @@ static void cgroup_exit_root_id(struct cgroup_root *root)
 
 void cgroup_free_root(struct cgroup_root *root)
 {
-	kfree(root);
+	if (root) {
+		idr_destroy(&root->cgroup_hier_idr);
+		kfree(root);
+	}
 }
 
 static void cgroup_destroy_root(struct cgroup_root *root)
@@ -1918,6 +1921,7 @@ void init_cgroup_root(struct cgroup_root *root, struct cgroup_sb_opts *opts)
 	atomic_set(&root->nr_cgrps, 1);
 	cgrp->root = root;
 	init_cgroup_housekeeping(cgrp);
+	idr_init(&root->cgroup_hier_idr);
 
 	root->flags = opts->flags;
 	if (opts->release_agent)
@@ -1937,6 +1941,12 @@ int cgroup_setup_root(struct cgroup_root *root, u16 ss_mask, int ref_flags)
 	int i, ret;
 
 	lockdep_assert_held(&cgroup_mutex);
+
+	ret = cgroup_idr_alloc(&root->cgroup_hier_idr, root_cgrp, 1, 2,
+			       GFP_KERNEL);
+	if (ret < 0)
+		goto out;
+	root_cgrp->hier_id = ret;
 
 	ret = percpu_ref_init(&root_cgrp->self.refcnt, css_release,
 			      ref_flags, GFP_KERNEL);
@@ -4899,6 +4909,9 @@ static void css_release_work_fn(struct work_struct *work)
 		/* cgroup release path */
 		TRACE_CGROUP_PATH(release, cgrp);
 
+		cgroup_idr_remove(&cgrp->root->cgroup_hier_idr, cgrp->hier_id);
+		cgrp->hier_id = -1;
+
 		spin_lock_irq(&css_set_lock);
 		for (tcgrp = cgroup_parent(cgrp); tcgrp;
 		     tcgrp = cgroup_parent(tcgrp))
@@ -5081,11 +5094,22 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	if (ret)
 		goto out_free_cgrp;
 
+	/*
+	 * Temporarily set the pointer to NULL, so idr_find() won't return
+	 * a half-baked cgroup.
+	 */
+	cgrp->hier_id = cgroup_idr_alloc(&root->cgroup_hier_idr, NULL, 2, 0,
+					 GFP_KERNEL);
+	if (cgrp->hier_id < 0) {
+		ret = -ENOMEM;
+		goto out_cancel_ref;
+	}
+
 	/* create the directory */
 	kn = kernfs_create_dir(parent->kn, name, mode, cgrp);
 	if (IS_ERR(kn)) {
 		ret = PTR_ERR(kn);
-		goto out_cancel_ref;
+		goto out_idr_free;
 	}
 	cgrp->kn = kn;
 
@@ -5141,6 +5165,12 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	cgroup_get_live(parent);
 
 	/*
+	 * @cgrp is now fully operational.  If something fails after this
+	 * point, it'll be released via the normal destruction path.
+	 */
+	cgroup_idr_replace(&root->cgroup_hier_idr, cgrp, cgrp->hier_id);
+
+	/*
 	 * On the default hierarchy, a child doesn't automatically inherit
 	 * subtree_control from the parent.  Each is configured manually.
 	 */
@@ -5159,6 +5189,8 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 
 out_kernfs_remove:
 	kernfs_remove(cgrp->kn);
+out_idr_free:
+	cgroup_idr_remove(&root->cgroup_hier_idr, cgrp->hier_id);
 out_cancel_ref:
 	percpu_ref_exit(&cgrp->self.refcnt);
 out_free_cgrp:

@@ -303,6 +303,19 @@ struct cgroup {
 	 */
 	int level;
 
+	/*
+	 * idr allocated in-hierarchy ID, as cgroup->id was before cgroup IDs
+	 * became kernfs node IDs. MediaTek scheduler, cpuset and block-tag
+	 * code compares it with fixed numbers, which a kernfs node ID cannot
+	 * be: every file of a cgroup takes one as well.
+	 *
+	 * ID 0 is not used, the ID of the root cgroup is always 1, and a
+	 * new cgroup will be assigned with a smallest available ID.
+	 *
+	 * Allocating/Removing ID must be protected by cgroup_mutex.
+	 */
+	int hier_id;
+
 	/* Maximum allowed descent tree depth */
 	int max_depth;
 
@@ -423,6 +436,9 @@ struct cgroup_root {
 
 	/* Unique id for this hierarchy. */
 	int hierarchy_id;
+
+	/* In-hierarchy IDs (cgroup->hier_id) for cgroups in this hierarchy */
+	struct idr cgroup_hier_idr;
 
 	/* The root cgroup.  Root is destroyed on its release. */
 	struct cgroup cgrp;
