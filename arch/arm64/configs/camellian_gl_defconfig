@@ -514,3 +514,8 @@ CONFIG_MIHW=y
 # (external_storage.casefold.enabled=1); the kernel refuses that mount without it.
 CONFIG_UNICODE=y
 CONFIG_SONY_FF=y
+# EROFS, with the per-CPU decompression kthreads LineageOS enables on its
+# 4.14 devices that use it.
+CONFIG_EROFS_FS=y
+CONFIG_EROFS_FS_PCPU_KTHREAD=y
+CONFIG_EROFS_FS_PCPU_KTHREAD_HIPRI=y
