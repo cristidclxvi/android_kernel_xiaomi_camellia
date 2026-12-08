@@ -633,6 +633,23 @@ int charger_dev_enable_chg_type_det(struct charger_device *chg_dev, bool en)
 }
 EXPORT_SYMBOL(charger_dev_enable_chg_type_det);
 
+#ifdef CONFIG_MTK_SOFT_HVDCP_2
+/*
+ * Re-run charger type detection with soft HVDCP (QC2) allowed or not. While
+ * disabled, a dedicated charger is reported as a plain 5V standard charger
+ * and one already raised to 9V is released back to 5V.
+ */
+int charger_dev_rerun_apsd(struct charger_device *chg_dev, bool hvdcp_disable)
+{
+	if (chg_dev != NULL && chg_dev->ops != NULL &&
+	    chg_dev->ops->rerun_apsd)
+		return chg_dev->ops->rerun_apsd(chg_dev, hvdcp_disable);
+
+	return -ENOTSUPP;
+}
+EXPORT_SYMBOL(charger_dev_rerun_apsd);
+#endif
+
 /* BSP.Charger - 2020.11.11 - add usb_otg node */
 bool usb_otg;
 int charger_dev_enable_otg(struct charger_device *chg_dev, bool en)

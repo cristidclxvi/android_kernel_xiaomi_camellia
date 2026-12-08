@@ -264,6 +264,10 @@ extern int charger_dev_enable_safety_timer(
 	struct charger_device *charger_dev, bool en);
 extern int charger_dev_enable_chg_type_det(
 	struct charger_device *charger_dev, bool en);
+#ifdef CONFIG_MTK_SOFT_HVDCP_2
+extern int charger_dev_rerun_apsd(
+	struct charger_device *charger_dev, bool hvdcp_disable);
+#endif
 extern int charger_dev_enable_otg(
 	struct charger_device *charger_dev, bool en);
 extern int charger_dev_enable_discharge(

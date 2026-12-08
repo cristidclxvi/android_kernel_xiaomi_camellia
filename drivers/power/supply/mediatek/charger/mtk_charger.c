@@ -1407,7 +1407,8 @@ static ssize_t store_charger_log_level(struct device *dev,
 	return size;
 }
 /*
- * fast_charge: userspace veto on high voltage charging (PE/PE2.0/PD/PE4/PE5).
+ * fast_charge: userspace veto on high voltage charging (PE/PE2.0/PD/PE4/PE5,
+ * and the charger IC's soft HVDCP/QC2).
  *
  * 1 keeps the fast charging algorithms available, 0 pins the charger to plain
  * 5V. The flag is folded in by charger_manager_update_hv_charging(), alongside
@@ -1430,6 +1431,7 @@ static ssize_t store_fast_charge(struct device *dev,
 {
 	struct charger_manager *pinfo = dev->driver_data;
 	unsigned int en = 0;
+	bool was_disabled;
 	int ret;
 
 	if (pinfo == NULL)
@@ -1439,6 +1441,7 @@ static ssize_t store_fast_charge(struct device *dev,
 	if (ret)
 		return ret;
 
+	was_disabled = pinfo->user_hv_disabled;
 	pinfo->user_hv_disabled = !en;
 	chr_err("%s: fast charge %s\n", __func__, en ? "enabled" : "disabled");
 
@@ -1486,6 +1489,24 @@ static ssize_t store_fast_charge(struct device *dev,
 		mtk_pe20_set_is_enable(pinfo, true);
 		mtk_pe_set_is_enable(pinfo, true);
 	}
+
+#ifdef CONFIG_MTK_SOFT_HVDCP_2
+	/*
+	 * QC2 is not one of the algorithms above: the MT6360 driver raises a
+	 * dedicated charger to 9V by itself during type detection. Re-run the
+	 * detection with HVDCP allowed or not, so a QC charger drops to 5V on
+	 * "slow" and goes back up on "fast". The flag is kept in the driver,
+	 * so it also holds for chargers plugged in later. Only on a change,
+	 * as a re-run briefly renegotiates the adapter; not under charger_lock,
+	 * the driver takes its own chgdet_lock.
+	 */
+	if (was_disabled != pinfo->user_hv_disabled) {
+		ret = charger_dev_rerun_apsd(pinfo->chg1_dev,
+					     pinfo->user_hv_disabled);
+		if (ret < 0 && ret != -ENOTSUPP)
+			chr_err("%s: rerun apsd fail: %d\n", __func__, ret);
+	}
+#endif
 
 	_wake_up_charger(pinfo);
 
