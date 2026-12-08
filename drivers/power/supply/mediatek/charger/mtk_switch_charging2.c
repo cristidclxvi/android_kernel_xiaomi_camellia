@@ -179,7 +179,17 @@ static void swchg_select_charging_current_limit(struct charger_manager *info)
 		goto done;
 	}
 
-	if (is_typec_adapter(info)) {
+	/*
+	 * The Type-C Rp level is a 5V current rating. Once soft HVDCP has
+	 * raised a QC2 charger to 9V, use the HVDCP limits further down
+	 * instead; otherwise a charger advertising Rp 1.5A is held to
+	 * 1.5A at 9V (about 13W) instead of the 18W the path is set up for.
+	 */
+	if (is_typec_adapter(info)
+#ifdef CONFIG_MTK_SOFT_HVDCP_2
+	    && info->chr_type != HVDCP_CHARGER
+#endif
+	    ) {
 		if (adapter_dev_get_property(info->pd_adapter, TYPEC_RP_LEVEL)
 			== 3000) {
 			pdata->input_current_limit = 3000000;
