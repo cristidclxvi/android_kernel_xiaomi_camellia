@@ -689,6 +689,20 @@ static inline void __range_cloexec(struct files_struct *cur_fds,
 static inline void __range_close(struct files_struct *cur_fds, unsigned int fd,
 				 unsigned int max_fd)
 {
+	unsigned int n;
+
+	/*
+	 * Clamp max_fd to the fd table size (as __range_cloexec() does and as
+	 * upstream does via last_fd()). Otherwise close_range(fd, ~0U, 0)
+	 * iterates up to UINT_MAX and fd++ wraps around: infinite loop.
+	 */
+	rcu_read_lock();
+	n = files_fdtable(cur_fds)->max_fds;
+	rcu_read_unlock();
+	if (!n)
+		return;
+	max_fd = min(max_fd, n - 1);
+
 	while (fd <= max_fd) {
 		struct file *file;
 
